@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Mini Arcade</title>
+<style>
+  body { margin:0; font-family:Arial,sans-serif; background:#111; color:#fff; text-align:center; }
+  .hidden { display:none; }
+  input { padding:10px; margin:5px; font-size:18px; width:80%; }
+  button { padding:12px 20px; margin:5px; font-size:18px; cursor:pointer; }
+  canvas { background:#000; display:block; margin:0 auto; touch-action:none; }
+  #menu a { color:#0ff; text-decoration:none; display:block; margin-top:10px; font-size:18px; }
+  #touchControls { display:flex; justify-content:center; margin-top:10px; }
+  .touchBtn { flex:1; margin:0 5px; padding:15px; font-size:24px; background:#222; color:#fff; border:none; border-radius:8px; }
+  #inlineTutorial { margin-top:10px; font-size:16px; text-align:left; max-width:90%; margin-left:auto; margin-right:auto; background:#222; padding:10px; border-radius:8px; }
+  #stopGameBtn {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    padding: 15px 0;
+    font-size: 20px;
+    background: #800;
+    color: #fff;
+    border: none;
+    border-radius: 0;
+    z-index: 1000;
+  }
+</style>
+</head>
+<body>
+
+<!-- Sign Up / Login -->
+<div id="auth">
+  <h1>Sign Up / Login</h1>
+  <input type="text" id="username" placeholder="Username"><br>
+  <input type="password" id="password" placeholder="Password"><br>
+  <button onclick="createAccount()">Create Account</button>
+  <button onclick="login()">Login</button>
+  <p id="authMsg"></p>
+</div>
+
+<!-- Menu -->
+<div id="menu" class="hidden">
+  <h1>Mini Arcade</h1>
+  <button onclick="startPingPong()">Play Ping Pong</button>
+  <button onclick="changeDifficulty()">Difficulty: <span id="diffDisplay">Medium</span></button>
+  <button id="tutorialBtn">Show Tutorial</button>
+  <a href="https://www.tiktok.com/@unknownisaboy" target="_blank">Visit my TikTok</a>
+  <button onclick="logout()">Logout</button>
+  <div id="inlineTutorial" class="hidden">
+    <h3>🎮 How to play Ping Pong</h3>
+    <ul>
+      <li>Move your paddle with arrow keys or touch buttons (⬆️ / ⬇️).</li>
+      <li>Hit the ball past the bot to score points.</li>
+      <li>Select difficulty to increase challenge.</li>
+      <li>Impossible difficulty predicts the ball perfectly 😈.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- Game -->
+<canvas id="pongCanvas" class="hidden"></canvas>
+<p id="scoreDisplay" class="hidden"></p>
+<div id="touchControls" class="hidden">
+  <button class="touchBtn" id="upBtn">⬆️</button>
+  <button class="touchBtn" id="downBtn">⬇️</button>
+</div>
+<button id="stopGameBtn" class="hidden" onclick="stopGame()">Stop Game</button>
+
+<script>
+// USERS & SAVED LOGIN
+let users = JSON.parse(localStorage.getItem('users') || '{}');
+let currentUser = localStorage.getItem('currentUser') || null;
+if(currentUser){
+  document.getElementById('auth').classList.add('hidden');
+  document.getElementById('menu').classList.remove('hidden');
+}
+
+// AUTH FUNCTIONS
+function createAccount(){
+  const user=document.getElementById('username').value.trim();
+  const pass=document.getElementById('password').value;
+  if(!user||!pass) return showAuthMsg('fill both fields');
+  if(users[user]) return showAuthMsg('username exists');
+  users[user]=pass;
+  localStorage.setItem('users',JSON.stringify(users));
+  showAuthMsg('account created ✅');
+}
+function login(){
+  const user=document.getElementById('username').value.trim();
+  const pass=document.getElementById('password').value;
+  if(users[user]&&users[user]===pass){
+    currentUser=user;
+    localStorage.setItem('currentUser',currentUser);
+    document.getElementById('auth').classList.add('hidden');
+    document.getElementById('menu').classList.remove('hidden');
+  }else showAuthMsg('invalid credentials 😔');
+}
+function logout(){
+  currentUser=null;
+  localStorage.removeItem('currentUser');
+  document.getElementById('menu').classList.add('hidden');
+  document.getElementById('pongCanvas').classList.add('hidden');
+  document.getElementById('scoreDisplay').classList.add('hidden');
+  document.getElementById('touchControls').classList.add('hidden');
+  document.getElementById('stopGameBtn').classList.add('hidden');
+  document.getElementById('auth').classList.remove('hidden');
+}
+function showAuthMsg(msg){document.getElementById('authMsg').innerText=msg;}
+
+// DIFFICULTY
+const difficulties=['Shitty','Easy','Medium','Hard','Impossible'];
+let currentDifficulty=2;
+function changeDifficulty(){
+  currentDifficulty=(currentDifficulty+1)%difficulties.length;
+  document.getElementById('diffDisplay').innerText=difficulties[currentDifficulty];
+}
+
+// INLINE TUTORIAL TOGGLE
+const tutorialDiv = document.getElementById('inlineTutorial');
+document.getElementById('tutorialBtn').addEventListener('click',()=>{
+  tutorialDiv.classList.toggle('hidden');
+});
+
+// PING PONG GAME
+const canvas=document.getElementById('pongCanvas');
+const ctx=canvas.getContext('2d');
+let upPressed=false, downPressed=false;
+let playerY, botY, ballX, ballY;
+let ballSpeedX=4, ballSpeedY=4;
+let playerScore=0, botScore=0;
+
+// keyboard controls
+document.addEventListener('keydown',e=>{if(e.key==='ArrowUp') upPressed=true;if(e.key==='ArrowDown') downPressed=true;});
+document.addEventListener('keyup',e=>{if(e.key==='ArrowUp') upPressed=false;if(e.key==='ArrowDown') downPressed=false;});
+
+// touch controls
+document.getElementById('upBtn').addEventListener('touchstart',e=>{e.preventDefault(); upPressed=true;});
+document.getElementById('upBtn').addEventListener('touchend',e=>{e.preventDefault(); upPressed=false;});
+document.getElementById('downBtn').addEventListener('touchstart',e=>{e.preventDefault(); downPressed=true;});
+document.getElementById('downBtn').addEventListener('touchend',e=>{e.preventDefault(); downPressed=false;});
+
+function startPingPong(){
+  document.getElementById('menu').classList.add('hidden');
+  canvas.classList.remove('hidden');
+  document.getElementById('scoreDisplay').classList.remove('hidden');
+  document.getElementById('touchControls').classList.remove('hidden');
+  document.getElementById('stopGameBtn').classList.remove('hidden');
+
+  // nodpi canvas
+  canvas.width = Math.floor(window.innerWidth * 0.95);
+  canvas.height = Math.floor(window.innerHeight * 0.5);
+  canvas.style.width = canvas.width + 'px';
+  canvas.style.height = canvas.height + 'px';
+
+  playerY=canvas.height/2-50;
+  botY=canvas.height/2-50;
+  ballX=canvas.width/2;
+  ballY=canvas.height/2;
+  playerScore=0;
+  botScore=0;
+
+  requestAnimationFrame(gameLoop);
+}
+
+function stopGame(){
+  document.getElementById('menu').classList.remove('hidden');
+  canvas.classList.add('hidden');
+  document.getElementById('scoreDisplay').classList.add('hidden');
+  document.getElementById('touchControls').classList.add('hidden');
+  document.getElementById('stopGameBtn').classList.add('hidden');
+}
+
+function gameLoop(){
+  update();
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+function update(){
+  if(upPressed) playerY-=8;
+  if(downPressed) playerY+=8;
+  if(playerY<0) playerY=0;
+  if(playerY>canvas.height-100) playerY=canvas.height-100;
+
+  if(difficulties[currentDifficulty]==='Impossible'){
+    let t=(canvas.width-ballX-20)/ballSpeedX;
+    let py=ballY+ballSpeedY*t;
+    while(py<0||py>canvas.height){ if(py<0) py=-py; if(py>canvas.height) py=2*canvas.height-py; }
+    botY=py-50;
+    if(botY<0) botY=0;
+    if(botY>canvas.height-100) botY=canvas.height-100;
+  }else{
+    let botSpeed={Shitty:2,Easy:3,Medium:5,Hard:7}[difficulties[currentDifficulty]]||5;
+    if(botY+50<ballY) botY+=botSpeed;
+    if(botY+50>ballY) botY-=botSpeed;
+    if(botY<0) botY=0;
+    if(botY>canvas.height-100) botY=canvas.height-100;
+  }
+
+  ballX+=ballSpeedX;
+  ballY+=ballSpeedY;
+
+  if(ballY<0||ballY>canvas.height) ballSpeedY=-ballSpeedY;
+  if(ballX<20&&ballY>playerY&&ballY<playerY+100) ballSpeedX=-ballSpeedX;
+  if(ballX>canvas.width-30&&ballY>botY&&ballY<botY+100) ballSpeedX=-ballSpeedX;
+
+  if(ballX<0){ botScore++; resetBall(); }
+  if(ballX>canvas.width){ playerScore++; resetBall(); }
+
+  document.getElementById('scoreDisplay').innerText=`Player: ${playerScore} | Bot: ${botScore}`;
+}
+
+function resetBall(){
+  ballX=canvas.width/2;
+  ballY=canvas.height/2;
+  ballSpeedX=-ballSpeedX;
+  ballSpeedY=4*(Math.random()>0.5?1:-1);
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='white';
+  ctx.fillRect(10,playerY,10,100);
+  ctx.fillRect(canvas.width-20,botY,10,100);
+  ctx.fillRect(ballX-5,ballY-5,10,10);
+}
+</script>
+</body>
+</html>
